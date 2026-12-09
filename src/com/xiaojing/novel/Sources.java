@@ -60,6 +60,17 @@ public class Sources {
         saveAll(list);
     }
 
+    public void replace(int index, String rawJson) {
+        List<Src> list = all();
+        if (index < 0 || index >= list.size()) return;
+        Src s;
+        try { s = parse(new JSONObject(rawJson)); } catch (Throwable t) { s = new Src(); }
+        if (s.name.isEmpty()) s.name = "未命名书源";
+        s.raw = rawJson;
+        list.set(index, s);
+        saveAll(list);
+    }
+
     public void remove(int index) {
         List<Src> list = all();
         if (index >= 0 && index < list.size()) { list.remove(index); saveAll(list); }
