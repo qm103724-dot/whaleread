@@ -49,6 +49,9 @@ public class MainActivity extends Activity {
     private TextView aiOut;
     private int aiPersona = 0; // 0 星语(ChatGPT) 1 深蓝(DeepSeek)
     private final AiClient aiClient = new AiClient();
+    private final java.util.List<String> aiHistory = new java.util.ArrayList<String>(); // 交替 user/assistant
+    private String lastAiText = "";
+    private final StringBuilder aiTranscript = new StringBuilder();
     private TextView[] navLabels;
     private LinearLayout shelfList, searchResults, sourceList;
     private EditText kw;
@@ -609,6 +612,26 @@ public class MainActivity extends Activity {
         c.addView(r2);
         r2.addView(aiAction("扩写", "把以下情节扩写成 800 字左右，增加细节与对白：", true), weighted(true));
         r2.addView(aiAction("分析", "从情节、节奏、人物三个角度分析以下小说片段，给出修改建议：", false), weighted(false));
+        LinearLayout r3 = new LinearLayout(this);
+        r3.setOrientation(LinearLayout.HORIZONTAL);
+        c.addView(r3);
+        r3.addView(aiAction("整本书简历", "__BOOK_RESUME__", true), weighted(true));
+        r3.addView(aiAction("人物关系图", "__BOOK_RELATIONS__", false), weighted(false));
+        LinearLayout r4 = new LinearLayout(this);
+        r4.setOrientation(LinearLayout.HORIZONTAL);
+        c.addView(r4);
+        Button newChat = new Button(this);
+        newChat.setText("新对话（清空上下文）"); newChat.setAllCaps(false); newChat.setTextSize(12);
+        newChat.setTextColor(C_TEXT);
+        newChat.setBackground(glass(0xE6F2F7FF, C_LINE, d(12)));
+        newChat.setLayoutParams(new LinearLayout.LayoutParams(0, d(44), 1f));
+        newChat.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                aiHistory.clear(); aiTranscript.setLength(0); lastAiText = "";
+                if (aiOut != null) aiOut.setText("新对话开始～");
+            }
+        });
+        r4.addView(newChat);
 
         LinearLayout c2 = card(col, "输入");
         aiInput = input(c2, "粘贴一段文字，或用下面按钮取当前章节");
@@ -641,8 +664,8 @@ public class MainActivity extends Activity {
                 toast("已复制");
             }
         });
-        row(c3, "结果追加到本章末尾？").setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toast("暂未支持写回，先复制吧"); }
+        primary(c3, "写回当前章节末尾").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { writeBackToChapter(); }
         });
         return col;
     }
@@ -706,35 +729,119 @@ public class MainActivity extends Activity {
 
     private void aiRun(String prefix) {
         String text = aiInput.getText().toString().trim();
-        if (text.isEmpty()) { toast("先输入或取一段文字"); return; }
-        if (aiBase().isEmpty() || aiKey().isEmpty() || aiModel().isEmpty()) {
-            toast("先去「设置 → AI 接口」填写");
-            return;
+        String prompt;
+        if ("__BOOK_RESUME__".equals(prefix)) {
+            prompt = "请为下面这部书写一份「书籍简历」：\n1) 一句话简介 2) 主要人物 3) 主线剧情（按阶段） 4) 适合谁读\n\n" + bookContext();
+        } else if ("__BOOK_RELATIONS__".equals(prefix)) {
+            prompt = "根据下面的书籍信息，列出主要人物与人物关系。格式：每行一条「人物A —(关系)→ 人物B」，最后用三行总结核心矛盾。\n\n" + bookContext();
+        } else {
+            if (text.isEmpty()) { toast("先输入或取一段文字"); return; }
+            prompt = prefix + "\n\n" + text;
         }
-        String persona = aiPersona == 0 ? sp.getString("personaXingyu", DEFAULT_XINGYU)
-                                        : sp.getString("personaShenlan", DEFAULT_SHENLAN);
-        aiOut.setText("思考中…");
-        aiClient.chat(aiBase(), aiKey(), aiModel(), persona, prefix + "\n\n" + text, new AiClient.Cb() {
-            @Override public void onDelta(String t) { aiOut.setText(t); }
-            @Override public void onDone() {}
-            @Override public void onError(String msg) { aiOut.setText("⚠ " + msg); }
-        });
+        aiCall(prompt, false);
     }
 
     private void aiSend() {
         String text = aiInput.getText().toString().trim();
         if (text.isEmpty()) { toast("先输入内容"); return; }
+        aiCall(text, true);
+    }
+
+    private String personaPrompt() {
+        return aiPersona == 0 ? sp.getString("personaXingyu", DEFAULT_XINGYU)
+                              : sp.getString("personaShenlan", DEFAULT_SHENLAN);
+    }
+
+    /** 统一调用：带多轮上下文，流式写入对话区 */
+    private void aiCall(String prompt, boolean multi) {
         if (aiBase().isEmpty() || aiKey().isEmpty() || aiModel().isEmpty()) {
             toast("先去「设置 → AI 接口」填写"); return;
         }
-        String persona = aiPersona == 0 ? sp.getString("personaXingyu", DEFAULT_XINGYU)
-                                        : sp.getString("personaShenlan", DEFAULT_SHENLAN);
-        aiOut.setText("思考中…");
-        aiClient.chat(aiBase(), aiKey(), aiModel(), persona, text, new AiClient.Cb() {
-            @Override public void onDelta(String t) { aiOut.setText(t); }
-            @Override public void onDone() {}
-            @Override public void onError(String msg) { aiOut.setText("⚠ " + msg); }
+        JSONArray msgs = new JSONArray();
+        try {
+            JSONObject sys = new JSONObject();
+            sys.put("role", "system"); sys.put("content", personaPrompt());
+            msgs.put(sys);
+            int from = Math.max(0, aiHistory.size() - 8);
+            for (int i = from; i < aiHistory.size(); i += 2) {
+                if (i + 1 >= aiHistory.size()) break;
+                JSONObject u = new JSONObject();
+                u.put("role", "user"); u.put("content", aiHistory.get(i));
+                msgs.put(u);
+                JSONObject a = new JSONObject();
+                a.put("role", "assistant"); a.put("content", aiHistory.get(i + 1));
+                msgs.put(a);
+            }
+            JSONObject u2 = new JSONObject();
+            u2.put("role", "user"); u2.put("content", prompt);
+            msgs.put(u2);
+        } catch (Throwable ignored) {}
+
+        aiTranscript.append("\n\n【我】").append(prompt.length() > 200 ? prompt.substring(0, 200) + "…" : prompt)
+                    .append("\n\n【").append(aiPersona == 0 ? "星语" : "深蓝").append("】");
+        final int baseLen = aiTranscript.length();
+        aiOut.setText(aiTranscript.toString());
+        final String[] latest = new String[]{""};
+        aiClient.chatMulti(aiBase(), aiKey(), aiModel(), msgs, new AiClient.Cb() {
+            @Override public void onDelta(String t) {
+                latest[0] = t;
+                aiOut.setText(aiTranscript.toString() + t);
+            }
+            @Override public void onDone() {
+                aiTranscript.append(latest[0]);
+                lastAiText = latest[0];
+                aiOut.setText(aiTranscript.toString());
+                aiHistory.add(prompt);
+                aiHistory.add(lastAiText);
+            }
+            @Override public void onError(String msg) {
+                aiOut.setText(aiTranscript.toString() + "\n⚠ " + msg);
+            }
         });
+    }
+
+    /** 把最后一段 AI 结果写回当前章节 */
+    private void writeBackToChapter() {
+        if (curBook == null || curChapters.isEmpty()) { toast("先打开一本书的章节"); return; }
+        String add = lastAiText;
+        if (add == null || add.trim().isEmpty()) {
+            add = aiOut.getText().toString();
+            int p = add.lastIndexOf("【" + (aiPersona == 0 ? "星语" : "深蓝") + "】");
+            if (p >= 0) add = add.substring(p + 4);
+            add = add.trim();
+        }
+        if (add.isEmpty()) { toast("没有可写回的内容"); return; }
+        DB.Chapter ch = curChapters.get(curIdx);
+        String newContent = (ch.content == null ? "" : ch.content) + "\n\n" + add.trim();
+        ch.content = newContent;
+        db.saveContent(curBook.id, curIdx, newContent);
+        if (readBody != null) readBody.setText(newContent);
+        toast("已写回第 " + (curIdx + 1) + " 章");
+    }
+
+    /** 书籍上下文：书名/作者/简介/前若干章标题/当前章开头 */
+    private String bookContext() {
+        StringBuilder sb = new StringBuilder();
+        if (curBook != null) {
+            sb.append("书名：").append(curBook.title).append("\n");
+            sb.append("作者：").append(curBook.author.isEmpty() ? "未知" : curBook.author).append("\n");
+            if (curBook.intro != null && !curBook.intro.isEmpty()) {
+                sb.append("简介：").append(curBook.intro.length() > 500 ? curBook.intro.substring(0, 500) : curBook.intro).append("\n");
+            }
+        }
+        if (!curChapters.isEmpty()) {
+            sb.append("\n目录（前 40 章）：\n");
+            for (int i = 0; i < Math.min(40, curChapters.size()); i++) {
+                sb.append(i + 1).append(". ").append(curChapters.get(i).title).append("\n");
+            }
+            DB.Chapter c0 = curChapters.get(0);
+            if (c0.content != null && !c0.content.isEmpty()) {
+                sb.append("\n第一章开头：\n")
+                  .append(c0.content.length() > 1200 ? c0.content.substring(0, 1200) : c0.content);
+            }
+        }
+        if (sb.length() == 0) sb.append("（没有打开书籍，请先在书架打开一本）");
+        return sb.toString();
     }
 
     private static final String DEFAULT_XINGYU =
