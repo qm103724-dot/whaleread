@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         dp = getResources().getDisplayMetrics().density;
+        sp = getSharedPreferences("whaleread", MODE_PRIVATE);
         // 旧版单一配置 → 迁移到两套（用户可再改）
         if (!sp.contains("dsBase") && sp.contains("aiBase")) {
             sp.edit()
@@ -118,7 +119,6 @@ public class MainActivity extends Activity {
               .putString("dsModel", sp.getString("aiModel", ""))
               .apply();
         }
-        sp = getSharedPreferences("whaleread", MODE_PRIVATE);
         db = new DB(this);
         sources = new Sources(this);
         fetcher = new Fetcher(this);
