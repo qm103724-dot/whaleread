@@ -25,6 +25,23 @@ public class AiClient {
 
     public void chat(final String base, final String key, final String model,
                      final String system, final String prompt, final Cb cb) {
+        JSONArray msgs = new JSONArray();
+        try {
+            if (system != null && !system.trim().isEmpty()) {
+                JSONObject sm = new JSONObject();
+                sm.put("role", "system"); sm.put("content", system);
+                msgs.put(sm);
+            }
+            JSONObject um = new JSONObject();
+            um.put("role", "user"); um.put("content", prompt);
+            msgs.put(um);
+        } catch (Throwable ignored) {}
+        chatMulti(base, key, model, msgs, cb);
+    }
+
+    /** 多轮：messages 已经包含 system 和完整历史 */
+    public void chatMulti(final String base, final String key, final String model,
+                          final JSONArray msgs, final Cb cb) {
         new Thread(new Runnable() {
             @Override public void run() {
                 HttpURLConnection c = null;
@@ -41,15 +58,6 @@ public class AiClient {
                     c.setRequestProperty("Authorization", "Bearer " + key.trim());
                     c.setRequestProperty("Accept", "text/event-stream");
 
-                    JSONArray msgs = new JSONArray();
-                    if (system != null && !system.trim().isEmpty()) {
-                        JSONObject sm = new JSONObject();
-                        sm.put("role", "system"); sm.put("content", system);
-                        msgs.put(sm);
-                    }
-                    JSONObject um = new JSONObject();
-                    um.put("role", "user"); um.put("content", prompt);
-                    msgs.put(um);
                     JSONObject body = new JSONObject();
                     body.put("model", model.trim());
                     body.put("messages", msgs);
