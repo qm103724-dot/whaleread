@@ -27,6 +27,8 @@ public class Sources {
         public String tocSel = "";
         public String contentSel = "";
         public String raw = "";
+        public boolean enabled = true;
+        public String group = "";
     }
 
     private final SharedPreferences sp;
@@ -60,6 +62,23 @@ public class Sources {
         saveAll(list);
     }
 
+    /** 批量导入：JSON 数组（每个元素是一个书源对象） */
+    public int addAll(String jsonArray) throws Exception {
+        JSONArray arr = new JSONArray(jsonArray);
+        int n = 0;
+        List<Src> list = all();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            Src s = parse(o);
+            if (s.name.isEmpty()) s.name = "未命名书源";
+            s.raw = o.toString();
+            list.add(s);
+            n++;
+        }
+        saveAll(list);
+        return n;
+    }
+
     public void replace(int index, String rawJson) {
         List<Src> list = all();
         if (index < 0 || index >= list.size()) return;
@@ -68,6 +87,58 @@ public class Sources {
         if (s.name.isEmpty()) s.name = "未命名书源";
         s.raw = rawJson;
         list.set(index, s);
+        saveAll(list);
+    }
+
+    /** 上移/下移（delta = -1 / +1） */
+    public void move(int index, int delta) {
+        List<Src> list = all();
+        int to = index + delta;
+        if (index < 0 || index >= list.size() || to < 0 || to >= list.size()) return;
+        Src a = list.get(index), b = list.get(to);
+        list.set(index, b); list.set(to, a);
+        saveAll(list);
+    }
+
+    /** 设置分组 */
+    public void setGroup(int index, String group) {
+        List<Src> list = all();
+        if (index < 0 || index >= list.size()) return;
+        Src s = list.get(index);
+        try {
+            JSONObject o = new JSONObject(s.raw);
+            if (group == null || group.trim().isEmpty()) o.remove("group");
+            else o.put("group", group.trim());
+            s.raw = o.toString();
+            s.group = group == null ? "" : group.trim();
+            list.set(index, s);
+            saveAll(list);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 启用/停用 */
+    public void setEnabled(int index, boolean on) {
+        List<Src> list = all();
+        if (index < 0 || index >= list.size()) return;
+        Src s = list.get(index);
+        try {
+            JSONObject o = new JSONObject(s.raw);
+            o.put("enabled", on);
+            s.raw = o.toString();
+            s.enabled = on;
+        } catch (Throwable ignored) { s.enabled = on; }
+        list.set(index, s);
+        saveAll(list);
+    }
+
+    /** 批量删除 */
+    public void removeMany(java.util.Collection<Integer> indexes) {
+        List<Src> list = all();
+        List<Integer> sorted = new ArrayList<Integer>(indexes);
+        java.util.Collections.sort(sorted, java.util.Collections.reverseOrder());
+        for (int i : sorted) {
+            if (i >= 0 && i < list.size()) list.remove(i);
+        }
         saveAll(list);
     }
 
@@ -96,6 +167,8 @@ public class Sources {
         s.detailIntroSel = o.optString("detailIntroSelector", "");
         s.tocSel = o.optString("tocSelector", "");
         s.contentSel = o.optString("contentSelector", "");
+        s.enabled = o.optBoolean("enabled", true);
+        s.group = o.optString("group", "");
         return s;
     }
 
