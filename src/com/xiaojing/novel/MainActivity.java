@@ -257,8 +257,18 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(d(16), d(20), d(16), d(20));
         sv.addView(col);
-        col.addView(title("书架"));
-        col.addView(sub("鲸读 · 开源阅读器 · 无内置书源"));
+        android.widget.ImageView banner = new android.widget.ImageView(this);
+        banner.setImageResource(R.drawable.cover_banner);
+        banner.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, d(150));
+        blp.bottomMargin = d(14);
+        banner.setBackground(glass(0xE6FFFFFF, C_LINE, d(20)));
+        banner.setClipToOutline(true);
+        android.graphics.drawable.GradientDrawable bd = glass(0x00000000, 0, d(20));
+        banner.setBackground(bd);
+        col.addView(banner, blp);
+        col.addView(title("小说之旅"));
+        col.addView(sub("开源阅读器 · 无内置书源 · AI 创作室"));
 
         LinearLayout c = card(col, "本地");
         Button imp = primary(c, "导入 TXT 文件");
@@ -1105,7 +1115,7 @@ public class MainActivity extends Activity {
 
         LinearLayout c3 = card(col, "关于");
         TextView t = new TextView(this);
-        t.setText("鲸读 WhaleRead v1.0\n\n"
+        t.setText("小说之旅 v1.4（鲸读 WhaleRead）\n\n"
             + "开源小说阅读器：\n"
             + "· 不内置任何书源，书源由你导入\n"
             + "· 支持自定义 CSS 选择器书源\n"
