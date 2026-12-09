@@ -1,0 +1,1047 @@
+package com.xiaojing.novel;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** 鲸读 WhaleRead · 开源小说阅读器（无内置书源，书源由用户导入） */
+public class MainActivity extends Activity {
+    private static final int C_TEXT = 0xFFFFFFFF, C_SUB = 0xA8D8F5FF, C_ACCENT = 0xFF5FD6FF,
+        C_CARD = 0x26FFFFFF, C_LINE = 0x33D8F5FF;
+
+    private float dp;
+    private SharedPreferences sp;
+    private DB db;
+    private Sources sources;
+    private Fetcher fetcher;
+    private FrameLayout root;
+    private LinearLayout shelfPage, searchPage, sourcePage, settingsPage, navBar;
+    private TextView[] navLabels;
+    private LinearLayout shelfList, searchResults, sourceList;
+    private EditText kw;
+    private List<Sources.Src> srcList = new ArrayList<Sources.Src>();
+    private int srcIdx = 0;
+
+    // reader state
+    private FrameLayout reader;
+    private ScrollView readScroll;
+    private TextView readTitle, readBody;
+    private DB.Book curBook;
+    private List<DB.Chapter> curChapters = new ArrayList<DB.Chapter>();
+    private int curIdx = 0;
+    private int fontSize = 18, lineSpace = 8;
+    private int bgMode = 0; // 0 深色 1 纸黄 2 护眼绿
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        dp = getResources().getDisplayMetrics().density;
+        sp = getSharedPreferences("whaleread", MODE_PRIVATE);
+        db = new DB(this);
+        sources = new Sources(this);
+        fetcher = new Fetcher(this);
+        fontSize = sp.getInt("fontSize", 18);
+        lineSpace = sp.getInt("lineSpace", 8);
+        bgMode = sp.getInt("bgMode", 0);
+
+        root = new FrameLayout(this);
+        LinearLayout pageHost = new LinearLayout(this);
+        pageHost.setOrientation(LinearLayout.VERTICAL);
+        shelfPage = pageShelf();
+        searchPage = pageSearch();
+        sourcePage = pageSources();
+        settingsPage = pageSettings();
+        FrameLayout holder = new FrameLayout(this);
+        holder.addView(shelfPage); holder.addView(searchPage);
+        holder.addView(sourcePage); holder.addView(settingsPage);
+        searchPage.setVisibility(View.GONE);
+        sourcePage.setVisibility(View.GONE);
+        settingsPage.setVisibility(View.GONE);
+        pageHost.addView(holder, new LinearLayout.LayoutParams(-1, 0, 1f));
+        buildNav(pageHost);
+        root.addView(pageHost, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        refreshShelf();
+        loadSources();
+    }
+
+    private int d(float v) { return (int) (v * dp); }
+
+    private GradientDrawable glass(int fill, int stroke, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill); g.setCornerRadius(radius);
+        if (stroke != 0) g.setStroke(Math.max(1, d(1)), stroke);
+        return g;
+    }
+
+    // ---------------- 底部导航 ----------------
+    private void buildNav(LinearLayout host) {
+        navBar = new LinearLayout(this);
+        navBar.setOrientation(LinearLayout.HORIZONTAL);
+        navBar.setBackgroundColor(0xF008111E);
+        navBar.setPadding(d(6), d(8), d(6), d(12));
+        String[] names = {"书架", "搜索", "书源", "设置"};
+        int[] icons = {0x1F4DA, 0x1F50D, 0x1F4D6, 0x2699};
+        navLabels = new TextView[4];
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            TextView ic = new TextView(this);
+            ic.setText(new String(Character.toChars(icons[i])));
+            ic.setTextSize(18);
+            ic.setGravity(Gravity.CENTER);
+            TextView tv = new TextView(this);
+            tv.setText(names[i]);
+            tv.setTextSize(11);
+            tv.setGravity(Gravity.CENTER);
+            item.addView(ic); item.addView(tv);
+            navLabels[i] = tv;
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTo(idx); }
+            });
+            navBar.addView(item, new LinearLayout.LayoutParams(0, -1, 1f));
+        }
+        host.addView(navBar, new LinearLayout.LayoutParams(-1, d(62)));
+        switchTo(0);
+    }
+
+    private void switchTo(int idx) {
+        shelfPage.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+        searchPage.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+        sourcePage.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < navLabels.length; i++) navLabels[i].setTextColor(i == idx ? C_ACCENT : C_SUB);
+    }
+
+    // ---------------- 通用组件 ----------------
+    private TextView title(String t) {
+        TextView v = new TextView(this);
+        v.setText(t); v.setTextColor(C_TEXT); v.setTextSize(24);
+        v.setTypeface(v.getTypeface(), Typeface.BOLD);
+        v.setPadding(0, 0, 0, d(2));
+        return v;
+    }
+
+    private TextView sub(String t) {
+        TextView v = new TextView(this);
+        v.setText(t); v.setTextColor(C_SUB); v.setTextSize(12);
+        v.setPadding(0, d(2), 0, d(10));
+        return v;
+    }
+
+    private LinearLayout card(LinearLayout parent, String st) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(d(16), d(14), d(16), d(14));
+        c.setBackground(glass(0x1AFFFFFF, C_LINE, d(18)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = d(10);
+        parent.addView(c, p);
+        if (st != null && !st.isEmpty()) {
+            TextView t = new TextView(this);
+            t.setText(st); t.setTextColor(C_ACCENT); t.setTextSize(12);
+            t.setPadding(0, 0, 0, d(6));
+            c.addView(t);
+        }
+        return c;
+    }
+
+    private Button row(LinearLayout parent, String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setAllCaps(false); b.setTextSize(13);
+        b.setTextColor(C_TEXT);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setPadding(d(14), 0, d(14), 0);
+        b.setBackground(glass(0x12FFFFFF, 0, d(12)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, d(42));
+        p.topMargin = d(6);
+        parent.addView(b, p);
+        return b;
+    }
+
+    private Button primary(LinearLayout parent, String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setAllCaps(false); b.setTextSize(14);
+        b.setTextColor(0xFF062036);
+        b.setBackground(glass(C_ACCENT, 0, d(16)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, d(46));
+        p.topMargin = d(8);
+        parent.addView(b, p);
+        return b;
+    }
+
+    private EditText input(LinearLayout parent, String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint); e.setSingleLine(true);
+        e.setTextColor(C_TEXT); e.setHintTextColor(0x88D8F5FF); e.setTextSize(14);
+        e.setBackground(glass(0x12FFFFFF, C_LINE, d(12)));
+        e.setPadding(d(12), d(10), d(12), d(10));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = d(6);
+        parent.addView(e, p);
+        return e;
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    // ---------------- 书架 ----------------
+    private LinearLayout pageShelf() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(d(16), d(20), d(16), d(20));
+        sv.addView(col);
+        col.addView(title("书架"));
+        col.addView(sub("鲸读 · 开源阅读器 · 无内置书源"));
+
+        LinearLayout c = card(col, "本地");
+        Button imp = primary(c, "导入 TXT 文件");
+        imp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { pickTxt(); }
+        });
+
+        shelfList = new LinearLayout(this);
+        shelfList.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = d(8);
+        col.addView(shelfList, lp);
+        return col;
+    }
+
+    private void refreshShelf() {
+        if (shelfList == null) return;
+        shelfList.removeAllViews();
+        List<DB.Book> books = db.books();
+        if (books.isEmpty()) {
+            TextView e = new TextView(this);
+            e.setText("书架空的～\n去「搜索」找书，或导入本地 TXT。");
+            e.setTextColor(C_SUB); e.setTextSize(13); e.setPadding(d(6), d(16), 0, d(16));
+            shelfList.addView(e);
+            return;
+        }
+        for (final DB.Book b : books) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setPadding(d(16), d(14), d(16), d(14));
+            r.setBackground(glass(C_CARD, C_LINE, d(16)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = d(8);
+            shelfList.addView(r, lp);
+            TextView t = new TextView(this);
+            t.setText(b.title); t.setTextColor(C_TEXT); t.setTextSize(16);
+            r.addView(t);
+            TextView s = new TextView(this);
+            String prog = b.chapterIdx > 0 ? ("第 " + (b.chapterIdx + 1) + " 章 · " + (b.chapterTitle == null ? "" : b.chapterTitle)) : "未开始";
+            s.setText((b.author.isEmpty() ? "未知作者" : b.author) + " · " + prog);
+            s.setTextColor(C_SUB); s.setTextSize(11); s.setPadding(0, d(4), 0, 0);
+            r.addView(s);
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openBook(b); }
+            });
+            r.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    new AlertDialog.Builder(MainActivity.this).setTitle(b.title)
+                        .setItems(new String[]{"详情", "从书架删除"}, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dlg, int w) {
+                                if (w == 0) showDetail(b);
+                                else {
+                                    db.deleteBook(b.id); refreshShelf(); toast("已删除");
+                                }
+                            }
+                        }).show();
+                    return true;
+                }
+            });
+        }
+    }
+
+    private void pickTxt() {
+        try {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("text/*");
+            startActivityForResult(it, 1001);
+        } catch (Throwable t) { toast("无法打开文件选择器"); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 1001 && res == RESULT_OK && data != null) importTxt(data.getData());
+    }
+
+    private void importTxt(Uri uri) {
+        try {
+            InputStream in = getContentResolver().openInputStream(uri);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            String text = new String(bo.toByteArray(), "UTF-8");
+            if (text.indexOf('\uFFFD') >= 0) text = new String(bo.toByteArray(), "GBK");
+            text = text.replace("\r\n", "\n").replace('\r', '\n');
+            List<DB.Chapter> chs = splitTxt(text);
+            DB.Book b = new DB.Book();
+            b.title = uri.getLastPathSegment();
+            if (b.title == null) b.title = "本地书籍";
+            b.title = b.title.replaceAll("\\.[Tt][Xx][Tt]$", "");
+            b.author = ""; b.type = "local"; b.localPath = uri.toString();
+            long id = db.addBook(b);
+            db.saveChapters(id, chs);
+            refreshShelf();
+            toast("导入成功：" + chs.size() + " 章");
+        } catch (Throwable t) {
+            toast("导入失败：" + t);
+        }
+    }
+
+    private List<DB.Chapter> splitTxt(String text) {
+        List<DB.Chapter> out = new ArrayList<DB.Chapter>();
+        Pattern p = Pattern.compile("^\\s*(第[0-9一二三四五六七八九十百千零两]+[章节回卷][^\\n]{0,30})$", Pattern.MULTILINE);
+        Matcher m = p.matcher(text);
+        List<Integer> starts = new ArrayList<Integer>();
+        List<String> titles = new ArrayList<String>();
+        while (m.find()) { starts.add(m.start()); titles.add(m.group(1).trim()); }
+        if (starts.isEmpty()) {
+            DB.Chapter ch = new DB.Chapter();
+            ch.idx = 0; ch.title = "全文"; ch.content = cleanText(text);
+            out.add(ch);
+            return out;
+        }
+        for (int i = 0; i < starts.size(); i++) {
+            int from = starts.get(i);
+            int to = (i + 1 < starts.size()) ? starts.get(i + 1) : text.length();
+            DB.Chapter ch = new DB.Chapter();
+            ch.idx = i; ch.title = titles.get(i);
+            ch.content = cleanText(text.substring(from + titles.get(i).length(), to));
+            out.add(ch);
+        }
+        return out;
+    }
+
+    private String cleanText(String s) {
+        String[] lines = s.replace("\n\n\n", "\n\n").split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (String l : lines) {
+            String t = l.trim();
+            if (t.isEmpty()) { sb.append("\n"); continue; }
+            sb.append(t).append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    // ---------------- 搜索 ----------------
+    private LinearLayout pageSearch() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(d(16), d(20), d(16), d(20));
+        sv.addView(col);
+        col.addView(title("搜索"));
+        col.addView(sub("用你自己的书源搜索 · 无内置源"));
+
+        LinearLayout c = card(col, "书源");
+        LinearLayout srcRow = new LinearLayout(this);
+        srcRow.setOrientation(LinearLayout.HORIZONTAL);
+        c.addView(srcRow);
+        srcList = sources.all();
+        if (srcList.isEmpty()) {
+            TextView e = new TextView(this);
+            e.setText("还没有书源。去「书源」标签导入一个 JSON 书源。");
+            e.setTextColor(C_SUB); e.setTextSize(12);
+            c.addView(e);
+        } else {
+            for (int i = 0; i < Math.min(3, srcList.size()); i++) {
+                final int idx = i;
+                TextView chip = new TextView(this);
+                chip.setText(srcList.get(i).name);
+                chip.setTextSize(12);
+                chip.setPadding(d(12), d(8), d(12), d(8));
+                chip.setBackground(glass(idx == srcIdx ? C_ACCENT : 0x12FFFFFF, C_LINE, d(14)));
+                chip.setTextColor(idx == srcIdx ? 0xFF062036 : C_TEXT);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = d(8);
+                srcRow.addView(chip, lp);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        srcIdx = idx;
+                        LinearLayout parent = (LinearLayout) v.getParent();
+                        for (int k = 0; k < parent.getChildCount(); k++) {
+                            TextView t = (TextView) parent.getChildAt(k);
+                            boolean on = k == idx;
+                            t.setBackground(glass(on ? C_ACCENT : 0x12FFFFFF, C_LINE, d(14)));
+                            t.setTextColor(on ? 0xFF062036 : C_TEXT);
+                        }
+                    }
+                });
+            }
+        }
+        kw = input(c, "书名 / 作者");
+        Button go = primary(c, "搜索");
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { doSearch(); }
+        });
+
+        searchResults = new LinearLayout(this);
+        searchResults.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = d(10);
+        col.addView(searchResults, lp);
+        return col;
+    }
+
+    private Sources.Src curSrc() {
+        srcList = sources.all();
+        if (srcList.isEmpty()) return null;
+        if (srcIdx >= srcList.size()) srcIdx = 0;
+        return srcList.get(srcIdx);
+    }
+
+    private void doSearch() {
+        final Sources.Src s = curSrc();
+        if (s == null) { toast("先去「书源」导入书源"); return; }
+        String key = kw.getText().toString().trim();
+        if (key.isEmpty()) { toast("输入书名或作者"); return; }
+        if (s.searchUrl.isEmpty()) { toast("书源缺少 searchUrl"); return; }
+        String url = s.searchUrl.replace("{{key}}", Uri.encode(key));
+        searchResults.removeAllViews();
+        TextView loading = new TextView(this);
+        loading.setText("搜索中…"); loading.setTextColor(C_SUB); loading.setTextSize(13);
+        searchResults.addView(loading);
+        fetcher.fetch(url, jsSearch(s), 20000, new Fetcher.Cb() {
+            @Override public void ok(String v) {
+                searchResults.removeAllViews();
+                try {
+                    String json = unquote(v);
+                    JSONArray arr = new JSONArray(json);
+                    if (arr.length() == 0) { addHint("没搜到结果，检查书源选择器"); return; }
+                    for (int i = 0; i < arr.length() && i < 30; i++) {
+                        final JSONObject o = arr.getJSONObject(i);
+                        final String name = o.optString("name"), author = o.optString("author"),
+                            abs = absolute(s.base, o.optString("url"));
+                        LinearLayout r = new LinearLayout(MainActivity.this);
+                        r.setOrientation(LinearLayout.VERTICAL);
+                        r.setPadding(d(14), d(12), d(14), d(12));
+                        r.setBackground(glass(C_CARD, C_LINE, d(14)));
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                        lp.topMargin = d(8);
+                        ViewGroup parent = searchResults;
+                        parent.addView(r, lp);
+                        TextView t = new TextView(MainActivity.this);
+                        t.setText(name); t.setTextColor(C_TEXT); t.setTextSize(15);
+                        r.addView(t);
+                        TextView a = new TextView(MainActivity.this);
+                        a.setText(author.isEmpty() ? "未知作者" : author);
+                        a.setTextColor(C_SUB); a.setTextSize(11);
+                        r.addView(a);
+                        r.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) { showDetail(s, name, author, abs); }
+                        });
+                    }
+                } catch (Throwable t) { addHint("解析失败：" + t.getMessage()); }
+            }
+            @Override public void err(String msg) {
+                searchResults.removeAllViews();
+                addHint(msg);
+            }
+        });
+    }
+
+    private void addHint(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextColor(C_SUB); t.setTextSize(13);
+        t.setPadding(d(6), d(12), d(6), d(12));
+        searchResults.addView(t);
+    }
+
+    private String unquote(String v) {
+        if (v == null) return "[]";
+        v = v.trim();
+        if (v.startsWith("\"") && v.endsWith("\"")) {
+            v = v.substring(1, v.length() - 1);
+            v = v.replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n").replace("\\/", "/");
+        }
+        return v;
+    }
+
+    private String absolute(String base, String u) {
+        if (u == null) return "";
+        if (u.startsWith("http")) return u;
+        if (u.startsWith("//")) return "https:" + u;
+        if (base.endsWith("/") && u.startsWith("/")) return base + u.substring(1);
+        if (!base.endsWith("/") && !u.startsWith("/")) return base + "/" + u;
+        return base + u;
+    }
+
+    private String jsElem(String sel, String prop) {
+        if (sel == null || sel.isEmpty()) return "''";
+        return "((function(e){var n=e.querySelector(" + JSONObject.quote(sel) + ");return n?(n." + prop + "||''):'';})";
+    }
+
+    private String jsSearch(Sources.Src s) {
+        String list = JSONObject.quote(s.listSel.isEmpty() ? "a" : s.listSel);
+        String nameSel = JSONObject.quote(s.nameSel);
+        String authorSel = JSONObject.quote(s.authorSel);
+        String linkSel = JSONObject.quote(s.linkSel);
+        return "(function(){try{var out=[];document.querySelectorAll(" + list + ").forEach(function(e){"
+            + "var ne=" + nameSel + "?(e.querySelector(" + nameSel + ")||e):e;"
+            + "var ae=" + authorSel + "?e.querySelector(" + authorSel + "):null;"
+            + "var le=" + linkSel + "?e.querySelector(" + linkSel + "):(e.tagName==='A'?e:e.querySelector('a'));"
+            + "out.push({name:(ne.innerText||ne.textContent||'').trim(),"
+            + "author:ae?(ae.innerText||'').trim():'',"
+            + "url:le?(le.href||le.getAttribute('href')||''):''});});"
+            + "return JSON.stringify(out);}catch(err){return JSON.stringify([]);}})()";
+    }
+
+    private String jsDetail(Sources.Src s) {
+        return "(function(){try{var o={};"
+            + "o.name=" + q(s.detailNameSel) + ";"
+            + "o.author=" + q(s.detailAuthorSel) + ";"
+            + "o.cover=" + q(s.detailCoverSel) + ";"
+            + "o.intro=" + q(s.detailIntroSel) + ";"
+            + "return JSON.stringify(o);}catch(e){return JSON.stringify({});}})()";
+    }
+
+    private String q(String sel) {
+        if (sel == null || sel.isEmpty()) return "''";
+        return "((function(){var n=document.querySelector(" + JSONObject.quote(sel)
+            + ");return n?((n.innerText||n.textContent||'').trim()):'';})())";
+    }
+
+    private String jsToc(Sources.Src s) {
+        return "(function(){try{var out=[];document.querySelectorAll(" + JSONObject.quote(s.tocSel) + ").forEach(function(a){"
+            + "out.push({title:(a.innerText||a.textContent||'').trim(),url:a.href||a.getAttribute('href')||''});});"
+            + "return JSON.stringify(out);}catch(e){return JSON.stringify([]);}})()";
+    }
+
+    private String jsContent(Sources.Src s) {
+        return "(function(){try{var n=document.querySelector(" + JSONObject.quote(s.contentSel) + ");"
+            + "if(!n)return '';var t=n.innerText||n.textContent||'';return JSON.stringify(t);}"
+            + "catch(e){return JSON.stringify('');}})()";
+    }
+
+    // ---------------- 书源 ----------------
+    private LinearLayout pageSources() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(d(16), d(20), d(16), d(20));
+        sv.addView(col);
+        col.addView(title("书源"));
+        col.addView(sub("本软件不内置任何书源，全部由你导入"));
+
+        LinearLayout c = card(col, "导入");
+        Button imp = primary(c, "从剪贴板导入书源 JSON");
+        imp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    CharSequence cs = cm.getText();
+                    if (cs == null) { toast("剪贴板为空"); return; }
+                    String txt = cs.toString().trim();
+                    int a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+                    if (a < 0 || b < a) { toast("不是 JSON 对象"); return; }
+                    txt = txt.substring(a, b + 1);
+                    new JSONObject(txt);
+                    sources.add(txt);
+                    loadSources();
+                    toast("书源已导入");
+                } catch (Throwable t) { toast("格式不对：" + t.getMessage()); }
+            }
+        });
+        row(c, "查看书源格式说明").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this).setTitle("书源格式（CSS 选择器）")
+                    .setMessage(Sources.TEMPLATE).setPositiveButton("复制模板", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("src", Sources.TEMPLATE));
+                            toast("已复制");
+                        }
+                    }).setNegativeButton("关闭", null).show();
+            }
+        });
+        row(c, "导出全部书源").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("src", sources.rawArray().toString()));
+                toast("已复制全部书源");
+            }
+        });
+
+        sourceList = new LinearLayout(this);
+        sourceList.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = d(10);
+        col.addView(sourceList, lp);
+        return col;
+    }
+
+    private void loadSources() {
+        if (sourceList == null) return;
+        sourceList.removeAllViews();
+        srcList = sources.all();
+        if (srcList.isEmpty()) {
+            TextView e = new TextView(this);
+            e.setText("暂无书源。点上面按钮从剪贴板导入。\n\n提示：书源就是一个 JSON，写清楚搜索页/目录/正文的 CSS 选择器。");
+            e.setTextColor(C_SUB); e.setTextSize(12);
+            e.setPadding(d(4), d(12), 0, d(12));
+            sourceList.addView(e);
+            return;
+        }
+        for (int i = 0; i < srcList.size(); i++) {
+            final int idx = i;
+            Sources.Src s = srcList.get(i);
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setPadding(d(14), d(12), d(14), d(12));
+            r.setBackground(glass(C_CARD, C_LINE, d(14)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = d(8);
+            sourceList.addView(r, lp);
+            TextView t = new TextView(this);
+            t.setText(s.name); t.setTextColor(C_TEXT); t.setTextSize(15);
+            r.addView(t);
+            TextView u = new TextView(this);
+            u.setText(s.base); u.setTextColor(C_SUB); u.setTextSize(11);
+            r.addView(u);
+            r.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    new AlertDialog.Builder(MainActivity.this).setTitle("删除书源？")
+                        .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                sources.remove(idx); loadSources(); loadSources(); toast("已删除");
+                            }
+                        }).setNegativeButton("取消", null).show();
+                    return true;
+                }
+            });
+        }
+    }
+
+    // ---------------- 设置 ----------------
+    private LinearLayout pageSettings() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(d(16), d(20), d(16), d(20));
+        sv.addView(col);
+        col.addView(title("设置"));
+        col.addView(sub("阅读体验 · 本地数据"));
+
+        LinearLayout c = card(col, "阅读");
+        LinearLayout fontRow = new LinearLayout(this);
+        fontRow.setOrientation(LinearLayout.HORIZONTAL);
+        c.addView(fontRow);
+        Button minus = row(fontRow, "字号 －");
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, d(42), 1f);
+        minus.setLayoutParams(mlp);
+        Button plus = row(fontRow, "字号 ＋");
+        plus.setLayoutParams(new LinearLayout.LayoutParams(0, d(42), 1f));
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                fontSize = Math.max(13, fontSize - 1);
+                sp.edit().putInt("fontSize", fontSize).apply();
+                if (readBody != null) readBody.setTextSize(fontSize);
+                toast("字号 " + fontSize);
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                fontSize = Math.min(30, fontSize + 1);
+                sp.edit().putInt("fontSize", fontSize).apply();
+                if (readBody != null) readBody.setTextSize(fontSize);
+                toast("字号 " + fontSize);
+            }
+        });
+        row(c, "背景：深色 / 纸黄 / 护眼绿").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                bgMode = (bgMode + 1) % 3;
+                sp.edit().putInt("bgMode", bgMode).apply();
+                applyReadBg();
+                toast(bgMode == 0 ? "深色" : bgMode == 1 ? "纸黄" : "护眼绿");
+            }
+        });
+
+        LinearLayout c2 = card(col, "数据");
+        row(c2, "清空书架与缓存").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this).setTitle("确认清空书架？")
+                    .setPositiveButton("清空", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            for (DB.Book b : db.books()) db.deleteBook(b.id);
+                            refreshShelf(); toast("已清空");
+                        }
+                    }).setNegativeButton("取消", null).show();
+            }
+        });
+
+        LinearLayout c3 = card(col, "关于");
+        TextView t = new TextView(this);
+        t.setText("鲸读 WhaleRead v1.0\n\n"
+            + "开源小说阅读器：\n"
+            + "· 不内置任何书源，书源由你导入\n"
+            + "· 支持自定义 CSS 选择器书源\n"
+            + "· 本地 TXT 导入、目录解析、进度保存\n"
+            + "· 完全本地，不上传任何数据\n\n"
+            + "GPL-3.0 · 源码见 GitHub\n"
+            + "感谢：DeepSeek / ChatGPT / 血黎");
+        t.setTextColor(C_SUB); t.setTextSize(12); t.setLineSpacing(d(3), 1.15f);
+        c3.addView(t);
+        return col;
+    }
+
+    // ---------------- 详情 / 目录 ----------------
+    private void showDetail(final Sources.Src s, final String name, final String author, final String url) {
+        fetcher.fetch(url, jsDetail(s), 20000, new Fetcher.Cb() {
+            @Override public void ok(String v) {
+                try {
+                    JSONObject o = new JSONObject(unquote(v));
+                    final String dName = o.optString("name", name);
+                    String dAuthor = o.optString("author", author);
+                    String intro = o.optString("intro", "");
+                    detailDialog(s, dName.isEmpty() ? name : dName, dAuthor, intro, url);
+                } catch (Throwable t) { detailDialog(s, name, author, "", url); }
+            }
+            @Override public void err(String msg) { detailDialog(s, name, author, "", url); }
+        });
+    }
+
+    private void detailDialog(final Sources.Src s, final String name, final String author,
+                              final String intro, final String url) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(d(18), d(14), d(18), d(6));
+        TextView h = new TextView(this);
+        h.setText(name); h.setTextColor(C_TEXT); h.setTextSize(19);
+        box.addView(h);
+        TextView a = new TextView(this);
+        a.setText(author.isEmpty() ? "未知作者" : author);
+        a.setTextColor(C_SUB); a.setTextSize(12);
+        box.addView(a);
+        TextView i = new TextView(this);
+        i.setText(intro.isEmpty() ? "（无简介）" : intro);
+        i.setTextColor(C_SUB); i.setTextSize(12); i.setMaxLines(8);
+        i.setPadding(0, d(8), 0, 0);
+        box.addView(i);
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(box)
+            .setPositiveButton("加入书架", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { addToShelf(s, name, author, intro, url); }
+            })
+            .setNeutralButton("查看目录", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { loadToc(s, name, author, url, true); }
+            })
+            .setNegativeButton("关闭", null).create();
+        dlg.show();
+    }
+
+    private void addToShelf(Sources.Src s, String name, String author, String intro, String url) {
+        DB.Book b = new DB.Book();
+        b.title = name; b.author = author; b.intro = intro; b.url = url;
+        b.source = srcIdx; b.type = "web";
+        long id = db.addBook(b);
+        toast("已加入书架");
+        refreshShelf();
+        loadToc(s, name, author, url, false);
+    }
+
+    private void loadToc(final Sources.Src s, final String name, final String author,
+                         final String url, final boolean justView) {
+        final android.app.ProgressDialog pd = new android.app.ProgressDialog(this);
+        pd.setMessage("加载目录…");
+        pd.show();
+        fetcher.fetch(url, jsToc(s), 25000, new Fetcher.Cb() {
+            @Override public void ok(String v) {
+                pd.dismiss();
+                try {
+                    JSONArray arr = new JSONArray(unquote(v));
+                    List<DB.Chapter> chs = new ArrayList<DB.Chapter>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        DB.Chapter ch = new DB.Chapter();
+                        ch.idx = i; ch.title = o.optString("title"); ch.url = absolute(s.base, o.optString("url"));
+                        chs.add(ch);
+                    }
+                    if (chs.isEmpty()) { toast("没解析到章节，检查 tocSelector"); return; }
+                    long bookId = findBookId(name);
+                    if (bookId > 0) db.saveChapters(bookId, chs);
+                    tocDialog(chs, name, bookId);
+                } catch (Throwable t) { toast("目录解析失败：" + t.getMessage()); }
+            }
+            @Override public void err(String msg) { pd.dismiss(); toast(msg); }
+        });
+    }
+
+    private long findBookId(String title) {
+        for (DB.Book b : db.books()) if (b.title.equals(title)) return b.id;
+        return -1;
+    }
+
+    private void tocDialog(final List<DB.Chapter> chs, final String bookTitle, final long bookId) {
+        final String[] items = new String[chs.size()];
+        for (int i = 0; i < chs.size(); i++) items[i] = (i + 1) + ". " + chs.get(i).title;
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(bookTitle)
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dlg, int w) {
+                    DB.Book b = bookId > 0 ? db.book(bookId) : null;
+                    if (b != null) {
+                        curBook = b;
+                        curChapters = db.chapters(b.id);
+                        if (curChapters.isEmpty()) curChapters = chs;
+                        openReaderAt(w);
+                    } else {
+                        toast("先加入书架再读");
+                    }
+                }
+            }).setNegativeButton("关闭", null).create();
+        d.show();
+    }
+
+    // ---------------- 打开书籍 ----------------
+    private void openBook(DB.Book b) {
+        curBook = b;
+        curChapters = db.chapters(b.id);
+        if (curChapters.isEmpty()) {
+            if ("web".equals(b.type) && b.source >= 0) {
+                List<Sources.Src> list = sources.all();
+                if (b.source < list.size()) {
+                    loadToc(list.get(b.source), b.title, b.author, b.url, false);
+                    return;
+                }
+            }
+            toast("没有章节数据");
+            return;
+        }
+        openReaderAt(Math.min(b.chapterIdx, curChapters.size() - 1));
+    }
+
+    private void showDetail(DB.Book b) {
+        String msg = "作者：" + (b.author.isEmpty() ? "未知" : b.author)
+            + "\n类型：" + ("local".equals(b.type) ? "本地 TXT" : "网络书源")
+            + "\n章节：" + db.chapters(b.id).size()
+            + "\n进度：第 " + (b.chapterIdx + 1) + " 章"
+            + "\n\n" + (b.intro == null || b.intro.isEmpty() ? "（无简介）" : b.intro);
+        new AlertDialog.Builder(this).setTitle(b.title).setMessage(msg)
+            .setPositiveButton("关闭", null).show();
+    }
+
+    private void openReaderAt(int idx) {
+        if (curChapters.isEmpty()) { toast("没有章节"); return; }
+        curIdx = Math.max(0, Math.min(idx, curChapters.size() - 1));
+        buildReader();
+        showChapter();
+    }
+
+    private void buildReader() {
+        if (reader != null) return;
+        reader = new FrameLayout(this);
+        applyReadBg();
+        readScroll = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(d(20), d(14), d(20), d(20));
+        readTitle = new TextView(this);
+        readTitle.setTextColor(C_TEXT); readTitle.setTextSize(19);
+        readTitle.setTypeface(readTitle.getTypeface(), Typeface.BOLD);
+        readTitle.setPadding(0, 0, 0, d(10));
+        col.addView(readTitle);
+        readBody = new TextView(this);
+        readBody.setTextColor(C_TEXT); readBody.setTextSize(fontSize);
+        readBody.setLineSpacing(d(lineSpace), 1.1f);
+        col.addView(readBody);
+        readScroll.addView(col);
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -1);
+        sp.topMargin = d(54); sp.bottomMargin = d(64);
+        reader.addView(readScroll, sp);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(d(12), d(10), d(12), d(10));
+        top.setBackgroundColor(0xCC08111E);
+        Button back = new Button(this);
+        back.setText("‹ 书架"); back.setAllCaps(false); back.setTextSize(13);
+        back.setTextColor(C_TEXT); back.setBackground(glass(0, 0, d(12)));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeReader(); }
+        });
+        top.addView(back, new LinearLayout.LayoutParams(-2, d(38)));
+        TextView bookName = new TextView(this);
+        bookName.setText(curBook == null ? "" : curBook.title);
+        bookName.setTextColor(C_SUB); bookName.setTextSize(12);
+        bookName.setGravity(Gravity.CENTER);
+        top.addView(bookName, new LinearLayout.LayoutParams(0, -1, 1f));
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, d(54));
+        tp.gravity = Gravity.TOP;
+        reader.addView(top, tp);
+
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setGravity(Gravity.CENTER);
+        bottom.setPadding(d(8), d(8), d(8), d(8));
+        bottom.setBackgroundColor(0xCC08111E);
+        Button prev = new Button(this);
+        prev.setText("上一章"); prev.setAllCaps(false); prev.setTextSize(13);
+        prev.setTextColor(C_TEXT); prev.setBackground(glass(0x12FFFFFF, C_LINE, d(12)));
+        prev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { goChapter(-1); }
+        });
+        bottom.addView(prev, new LinearLayout.LayoutParams(0, d(44), 1f));
+        Button toc = new Button(this);
+        toc.setText("目录"); toc.setAllCaps(false); toc.setTextSize(13);
+        toc.setTextColor(0xFF062036); toc.setBackground(glass(C_ACCENT, 0, d(12)));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, d(44), 1f);
+        tlp.leftMargin = d(8); tlp.rightMargin = d(8);
+        bottom.addView(toc, tlp);
+        Button next = new Button(this);
+        next.setText("下一章"); next.setAllCaps(false); next.setTextSize(13);
+        next.setTextColor(C_TEXT); next.setBackground(glass(0x12FFFFFF, C_LINE, d(12)));
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { goChapter(1); }
+        });
+        bottom.addView(next, new LinearLayout.LayoutParams(0, d(44), 1f));
+        toc.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showTocQuick(); }
+        });
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, d(64));
+        bp.gravity = Gravity.BOTTOM;
+        reader.addView(bottom, bp);
+        root.addView(reader, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void applyReadBg() {
+        int bg = bgMode == 0 ? 0xFF08111E : (bgMode == 1 ? 0xFFF3E9D2 : 0xFFB9D8B9);
+        int fg = bgMode == 0 ? 0xFFFFFFFF : 0xFF2A241C;
+        if (reader != null) reader.setBackgroundColor(bg);
+        if (readBody != null) readBody.setTextColor(fg);
+        if (readTitle != null) readTitle.setTextColor(fg);
+    }
+
+    private void showTocQuick() {
+        final List<DB.Chapter> chs = curChapters;
+        if (chs.isEmpty()) return;
+        String[] items = new String[chs.size()];
+        for (int i = 0; i < chs.size(); i++) items[i] = (i + 1) + ". " + chs.get(i).title;
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("目录")
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dlg, int w) {
+                    curIdx = w; showChapter();
+                }
+            }).setNegativeButton("关闭", null).create();
+        d.show();
+    }
+
+    private void showChapter() {
+        if (curChapters.isEmpty()) return;
+        DB.Chapter ch = curChapters.get(curIdx);
+        readTitle.setText(ch.title);
+        if (!ch.content.isEmpty()) {
+            readBody.setText(ch.content);
+            readScroll.post(new Runnable() {
+                @Override public void run() { readScroll.scrollTo(0, 0); }
+            });
+            saveProgress();
+            return;
+        }
+        readBody.setText("加载中…");
+        final long bookId = curBook == null ? -1 : curBook.id;
+        if ("local".equals(curBook == null ? "" : curBook.type) || bookId < 0) {
+            readBody.setText("（无内容）");
+            return;
+        }
+        List<Sources.Src> list = sources.all();
+        if (curBook.source < 0 || curBook.source >= list.size()) { readBody.setText("书源已删除"); return; }
+        final Sources.Src s = list.get(curBook.source);
+        fetcher.fetch(ch.url, jsContent(s), 25000, new Fetcher.Cb() {
+            @Override public void ok(String v) {
+                try {
+                    String text = new JSONObject(unquote(v)).toString();
+                    text = text;
+                } catch (Throwable ignored) {}
+                String t = unquote(v);
+                t = formatContent(t);
+                readBody.setText(t);
+                if (bookId > 0) db.saveContent(bookId, curIdx, t);
+                saveProgress();
+            }
+            @Override public void err(String msg) {
+                readBody.setText("加载失败：" + msg + "\n\n可以点「目录」换一章，或检查书源选择器。");
+            }
+        });
+    }
+
+    private String formatContent(String raw) {
+        String[] lines = raw.replace("\r", "").split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (String l : lines) {
+            String t = l.trim();
+            if (t.isEmpty()) continue;
+            if (t.length() < 30 && t.matches(".*(最新章节|笔趣阁|www\\.|http|手机版|百度搜索|加入书签).*")) continue;
+            sb.append("　　").append(t).append("\n\n");
+        }
+        String out = sb.toString().trim();
+        return out.isEmpty() ? raw.trim() : out;
+    }
+
+    private void goChapter(int delta) {
+        int n = curIdx + delta;
+        if (n < 0) { toast("已经是第一章"); return; }
+        if (n >= curChapters.size()) { toast("已经是最后一章"); return; }
+        curIdx = n;
+        showChapter();
+    }
+
+    private void saveProgress() {
+        if (curBook == null) return;
+        DB.Chapter ch = curChapters.size() > curIdx ? curChapters.get(curIdx) : null;
+        db.updateProgress(curBook.id, curIdx, ch == null ? "" : ch.title);
+    }
+
+    private void closeReader() {
+        if (reader != null) {
+            root.removeView(reader);
+            reader = null;
+            readBody = null; readTitle = null; readScroll = null;
+        }
+        refreshShelf();
+    }
+
+    @Override public void onBackPressed() {
+        if (reader != null) { closeReader(); return; }
+        super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        try { if (fetcher != null) fetcher.destroy(); } catch (Throwable ignored) {}
+        try { db.close(); } catch (Throwable ignored) {}
+        super.onDestroy();
+    }
+}
