@@ -43,7 +43,12 @@ public class MainActivity extends Activity {
     private Sources sources;
     private Fetcher fetcher;
     private FrameLayout root;
-    private LinearLayout shelfPage, searchPage, sourcePage, settingsPage, navBar;
+    private LinearLayout shelfPage, searchPage, aiPage, sourcePage, settingsPage, navBar;
+    private LinearLayout aiChatBox;
+    private EditText aiInput;
+    private TextView aiOut;
+    private int aiPersona = 0; // 0 星语(ChatGPT) 1 深蓝(DeepSeek)
+    private final AiClient aiClient = new AiClient();
     private TextView[] navLabels;
     private LinearLayout shelfList, searchResults, sourceList;
     private EditText kw;
@@ -77,12 +82,14 @@ public class MainActivity extends Activity {
         pageHost.setOrientation(LinearLayout.VERTICAL);
         shelfPage = pageShelf();
         searchPage = pageSearch();
+        aiPage = pageAi();
         sourcePage = pageSources();
         settingsPage = pageSettings();
         FrameLayout holder = new FrameLayout(this);
-        holder.addView(shelfPage); holder.addView(searchPage);
+        holder.addView(shelfPage); holder.addView(searchPage); holder.addView(aiPage);
         holder.addView(sourcePage); holder.addView(settingsPage);
         searchPage.setVisibility(View.GONE);
+        aiPage.setVisibility(View.GONE);
         sourcePage.setVisibility(View.GONE);
         settingsPage.setVisibility(View.GONE);
         pageHost.addView(holder, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -108,10 +115,10 @@ public class MainActivity extends Activity {
         navBar.setOrientation(LinearLayout.HORIZONTAL);
         navBar.setBackgroundColor(0xE6FFFFFF);
         navBar.setPadding(d(6), d(8), d(6), d(12));
-        String[] names = {"书架", "搜索", "书源", "设置"};
-        int[] icons = {0x1F4DA, 0x1F50D, 0x1F4D6, 0x2699};
-        navLabels = new TextView[4];
-        for (int i = 0; i < 4; i++) {
+        String[] names = {"书架", "搜索", "AI", "书源", "设置"};
+        int[] icons = {0x1F4DA, 0x1F50D, 0x2728, 0x1F4D6, 0x2699};
+        navLabels = new TextView[5];
+        for (int i = 0; i < 5; i++) {
             final int idx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -139,8 +146,9 @@ public class MainActivity extends Activity {
     private void switchTo(int idx) {
         shelfPage.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         searchPage.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-        sourcePage.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
-        settingsPage.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        aiPage.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        sourcePage.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(idx == 4 ? View.VISIBLE : View.GONE);
         for (int i = 0; i < navLabels.length; i++) navLabels[i].setTextColor(i == idx ? C_ACCENT : C_SUB);
     }
 
@@ -211,6 +219,30 @@ public class MainActivity extends Activity {
         p.topMargin = d(6);
         parent.addView(e, p);
         return e;
+    }
+
+    private void editPersona(final String key, final String def) {
+        final EditText et = new EditText(this);
+        et.setText(sp.getString(key, def));
+        et.setMinLines(5);
+        et.setSingleLine(false);
+        et.setTextSize(13);
+        et.setTextColor(C_TEXT);
+        et.setBackground(glass(0xE6FFFFFF, C_LINE, d(12)));
+        new AlertDialog.Builder(this).setTitle("角色人格")
+            .setView(et)
+            .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    sp.edit().putString(key, et.getText().toString().trim()).apply();
+                    toast("已保存");
+                }
+            })
+            .setNeutralButton("恢复默认", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    sp.edit().putString(key, def).apply(); toast("已恢复");
+                }
+            })
+            .setNegativeButton("取消", null).show();
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
@@ -550,6 +582,166 @@ public class MainActivity extends Activity {
             + "catch(e){return JSON.stringify('');}})()";
     }
 
+    // ---------------- AI 创作室 ----------------
+    private LinearLayout pageAi() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(d(16), d(20), d(16), d(20));
+        sv.addView(col);
+        col.addView(title("AI 创作室"));
+        col.addView(sub("开放接口 · 用你自己的 Base / Key / 模型"));
+
+        LinearLayout chars = new LinearLayout(this);
+        chars.setOrientation(LinearLayout.HORIZONTAL);
+        col.addView(chars);
+        chars.addView(aiCharCard("星语", "ChatGPT", "知识 · 创意 · 陪伴", R.drawable.ai_xingyu, 0), weighted(true));
+        chars.addView(aiCharCard("深蓝", "DeepSeek", "推理 · 分析 · 助力", R.drawable.ai_shenlan, 1), weighted(false));
+
+        LinearLayout c = card(col, "动作");
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        c.addView(r1);
+        r1.addView(aiAction("续写", "续写以下小说章节，保持文风和人物一致，约 500 字：", true), weighted(true));
+        r1.addView(aiAction("润色", "润色以下小说文字，让语句更顺、更有画面感，保留原意：", false), weighted(false));
+        LinearLayout r2 = new LinearLayout(this);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        c.addView(r2);
+        r2.addView(aiAction("扩写", "把以下情节扩写成 800 字左右，增加细节与对白：", true), weighted(true));
+        r2.addView(aiAction("分析", "从情节、节奏、人物三个角度分析以下小说片段，给出修改建议：", false), weighted(false));
+
+        LinearLayout c2 = card(col, "输入");
+        aiInput = input(c2, "粘贴一段文字，或用下面按钮取当前章节");
+        aiInput.setSingleLine(false);
+        aiInput.setMinLines(5);
+        aiInput.setGravity(Gravity.TOP | Gravity.START);
+        row(c2, "用当前章节内容").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (readBody != null && readBody.getText() != null) {
+                    aiInput.setText(readBody.getText().toString());
+                    toast("已填入当前章节");
+                } else toast("先打开一本书在阅读页");
+            }
+        });
+        primary(c2, "发送给 AI").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { aiSend(); }
+        });
+
+        LinearLayout c3 = card(col, "结果");
+        aiOut = new TextView(this);
+        aiOut.setText("结果会显示在这里…先去「设置 → AI 接口」填 Base / Key / 模型。");
+        aiOut.setTextColor(C_SUB);
+        aiOut.setTextSize(14);
+        aiOut.setLineSpacing(d(4), 1.15f);
+        c3.addView(aiOut);
+        row(c3, "复制结果").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("ai", aiOut.getText()));
+                toast("已复制");
+            }
+        });
+        row(c3, "结果追加到本章末尾？").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toast("暂未支持写回，先复制吧"); }
+        });
+        return col;
+    }
+
+    private LinearLayout.LayoutParams weighted(boolean left) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (left) p.rightMargin = d(5); else p.leftMargin = d(5);
+        return p;
+    }
+
+    private View aiCharCard(String name, String vendor, String desc, int img, final int idx) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(d(12), d(12), d(12), d(12));
+        c.setBackground(glass(idx == aiPersona ? 0xFFEAF1FF : 0xE6FFFFFF,
+            idx == aiPersona ? C_ACCENT : C_LINE, d(16)));
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageResource(img);
+        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        c.addView(iv, new LinearLayout.LayoutParams(-1, d(120)));
+        TextView n = new TextView(this);
+        n.setText(name + " · " + vendor);
+        n.setTextColor(C_TEXT); n.setTextSize(14);
+        n.setPadding(0, d(8), 0, 0);
+        c.addView(n);
+        TextView d2 = new TextView(this);
+        d2.setText(desc);
+        d2.setTextColor(C_SUB); d2.setTextSize(11);
+        c.addView(d2);
+        c.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                aiPersona = idx;
+                recreate();
+            }
+        });
+        return c;
+    }
+
+    private Button aiAction(final String label, final String promptPrefix, boolean left) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(0xFFFFFFFF);
+        b.setBackground(glass(C_ACCENT, 0, d(14)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, d(46), 1f);
+        if (left) p.rightMargin = d(5); else p.leftMargin = d(5);
+        p.topMargin = d(8);
+        b.setLayoutParams(p);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                aiRun(promptPrefix);
+            }
+        });
+        return b;
+    }
+
+    private String aiBase() { return sp.getString("aiBase", ""); }
+    private String aiKey() { return sp.getString("aiKey", ""); }
+    private String aiModel() { return sp.getString("aiModel", ""); }
+
+    private void aiRun(String prefix) {
+        String text = aiInput.getText().toString().trim();
+        if (text.isEmpty()) { toast("先输入或取一段文字"); return; }
+        if (aiBase().isEmpty() || aiKey().isEmpty() || aiModel().isEmpty()) {
+            toast("先去「设置 → AI 接口」填写");
+            return;
+        }
+        String persona = aiPersona == 0 ? sp.getString("personaXingyu", DEFAULT_XINGYU)
+                                        : sp.getString("personaShenlan", DEFAULT_SHENLAN);
+        aiOut.setText("思考中…");
+        aiClient.chat(aiBase(), aiKey(), aiModel(), persona, prefix + "\n\n" + text, new AiClient.Cb() {
+            @Override public void onDelta(String t) { aiOut.setText(t); }
+            @Override public void onDone() {}
+            @Override public void onError(String msg) { aiOut.setText("⚠ " + msg); }
+        });
+    }
+
+    private void aiSend() {
+        String text = aiInput.getText().toString().trim();
+        if (text.isEmpty()) { toast("先输入内容"); return; }
+        if (aiBase().isEmpty() || aiKey().isEmpty() || aiModel().isEmpty()) {
+            toast("先去「设置 → AI 接口」填写"); return;
+        }
+        String persona = aiPersona == 0 ? sp.getString("personaXingyu", DEFAULT_XINGYU)
+                                        : sp.getString("personaShenlan", DEFAULT_SHENLAN);
+        aiOut.setText("思考中…");
+        aiClient.chat(aiBase(), aiKey(), aiModel(), persona, text, new AiClient.Cb() {
+            @Override public void onDelta(String t) { aiOut.setText(t); }
+            @Override public void onDone() {}
+            @Override public void onError(String msg) { aiOut.setText("⚠ " + msg); }
+        });
+    }
+
+    private static final String DEFAULT_XINGYU =
+        "你是「星语」，一位温柔可靠的 AI 读书伙伴，擅长知识整理、创意写作与陪伴。回答简洁、有条理，必要时给出可执行的建议。";
+    private static final String DEFAULT_SHENLAN =
+        "你是「深蓝」，一位冷静敏锐的 AI 分析助手，擅长推理、结构分析与文本校对。回答直接、有逻辑，先给结论再给依据。";
+
     // ---------------- 书源 ----------------
     private LinearLayout pageSources() {
         ScrollView sv = new ScrollView(this);
@@ -743,6 +935,53 @@ public class MainActivity extends Activity {
                 toast(bgMode == 0 ? "深色" : bgMode == 1 ? "纸黄" : "护眼绿");
             }
         });
+
+        LinearLayout cAi = card(col, "AI 接口（开放，自己填）");
+        final EditText aiBaseEt = input(cAi, "Base URL（例：https://api.deepseek.com/v1）");
+        aiBaseEt.setText(sp.getString("aiBase", ""));
+        final EditText aiKeyEt = input(cAi, "API Key（只存本机，不上传）");
+        aiKeyEt.setText(sp.getString("aiKey", ""));
+        final EditText aiModelEt = input(cAi, "模型名（例：deepseek-chat / gpt-4o-mini）");
+        aiModelEt.setText(sp.getString("aiModel", ""));
+        row(cAi, "保存接口配置").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sp.edit().putString("aiBase", aiBaseEt.getText().toString().trim())
+                  .putString("aiKey", aiKeyEt.getText().toString().trim())
+                  .putString("aiModel", aiModelEt.getText().toString().trim()).apply();
+                toast("已保存");
+            }
+        });
+        row(cAi, "测试连接").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String b = aiBaseEt.getText().toString().trim(), k = aiKeyEt.getText().toString().trim(),
+                    m = aiModelEt.getText().toString().trim();
+                if (b.isEmpty() || k.isEmpty() || m.isEmpty()) { toast("三项都要填"); return; }
+                sp.edit().putString("aiBase", b).putString("aiKey", k).putString("aiModel", m).apply();
+                final AlertDialog pd = new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("测试中…").setMessage("正在请求模型").setCancelable(false).create();
+                pd.show();
+                aiClient.chat(b, k, m, null, "回复两个字：可用", new AiClient.Cb() {
+                    @Override public void onDelta(String t) {}
+                    @Override public void onDone() { pd.dismiss(); toast("接口可用 ✓"); }
+                    @Override public void onError(String msg) { pd.dismiss(); toast(msg); }
+                });
+            }
+        });
+        row(cAi, "编辑角色人格（星语）").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editPersona("personaXingyu", DEFAULT_XINGYU);
+            }
+        });
+        row(cAi, "编辑角色人格（深蓝）").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editPersona("personaShenlan", DEFAULT_SHENLAN);
+            }
+        });
+        TextView aiNote = new TextView(this);
+        aiNote.setText("兼容任意 OpenAI 格式接口（DeepSeek / OpenAI / 中转站均可）。Key 只保存在本机，App 不内置任何密钥。");
+        aiNote.setTextColor(C_SUB); aiNote.setTextSize(11);
+        aiNote.setPadding(0, d(6), 0, 0);
+        cAi.addView(aiNote);
 
         LinearLayout c2 = card(col, "数据");
         row(c2, "清空书架与缓存").setOnClickListener(new View.OnClickListener() {
