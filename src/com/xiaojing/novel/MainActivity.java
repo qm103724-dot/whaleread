@@ -43,7 +43,8 @@ public class MainActivity extends Activity {
     private Sources sources;
     private Fetcher fetcher;
     private FrameLayout root;
-    private LinearLayout shelfPage, searchPage, aiPage, sourcePage, settingsPage, navBar;
+    private View shelfPage, searchPage, aiPage, sourcePage, settingsPage;
+    private LinearLayout navBar;
     private LinearLayout aiChatBox;
     private EditText aiInput;
     private TextView aiOut;
@@ -70,7 +71,53 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        final Thread.UncaughtExceptionHandler def = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread t, Throwable e) {
+                try {
+                    String text = CrashLog.write(getApplicationContext(), e);
+                    showCrashScreen(text);
+                } catch (Throwable ignored) {}
+                if (def != null) def.uncaughtException(t, e);
+            }
+        });
+        try { buildUi(); } catch (final Throwable e) {
+            showCrashScreen(CrashLog.write(getApplicationContext(), e));
+        }
+    }
+
+    private void showCrashScreen(String text) {
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackgroundColor(0xFFFFFFFF);
+            box.setPadding(30, 90, 30, 30);
+            TextView tv = new TextView(this);
+            tv.setText("App 启动出错了（已写入 Download/DSH-Go/novel-crash.txt）\n\n" + text);
+            tv.setTextSize(11);
+            tv.setTextColor(0xFF000000);
+            tv.setTextIsSelectable(true);
+            tv.setLineSpacing(2f, 1.1f);
+            ScrollView sv = new ScrollView(this);
+            sv.addView(tv);
+            box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+            setContentView(box);
+        } catch (Throwable ignored) {}
+    }
+
+    private void buildUi() {
         dp = getResources().getDisplayMetrics().density;
+        // 旧版单一配置 → 迁移到两套（用户可再改）
+        if (!sp.contains("dsBase") && sp.contains("aiBase")) {
+            sp.edit()
+              .putString("gptBase", sp.getString("aiBase", ""))
+              .putString("gptKey", sp.getString("aiKey", ""))
+              .putString("gptModel", sp.getString("aiModel", ""))
+              .putString("dsBase", sp.getString("aiBase", ""))
+              .putString("dsKey", sp.getString("aiKey", ""))
+              .putString("dsModel", sp.getString("aiModel", ""))
+              .apply();
+        }
         sp = getSharedPreferences("whaleread", MODE_PRIVATE);
         db = new DB(this);
         sources = new Sources(this);
@@ -251,7 +298,7 @@ public class MainActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     // ---------------- 书架 ----------------
-    private LinearLayout pageShelf() {
+    private View pageShelf() {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -260,14 +307,13 @@ public class MainActivity extends Activity {
         android.widget.ImageView banner = new android.widget.ImageView(this);
         banner.setImageResource(R.drawable.cover_banner);
         banner.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, d(150));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, d(205));
         blp.bottomMargin = d(14);
         banner.setBackground(glass(0xE6FFFFFF, C_LINE, d(20)));
         banner.setClipToOutline(true);
         android.graphics.drawable.GradientDrawable bd = glass(0x00000000, 0, d(20));
         banner.setBackground(bd);
         col.addView(banner, blp);
-        col.addView(title("小说之旅"));
         col.addView(sub("开源阅读器 · 无内置书源 · AI 创作室"));
 
         LinearLayout c = card(col, "本地");
@@ -281,7 +327,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = d(8);
         col.addView(shelfList, lp);
-        return col;
+        return sv;
     }
 
     private void refreshShelf() {
@@ -406,7 +452,7 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- 搜索 ----------------
-    private LinearLayout pageSearch() {
+    private View pageSearch() {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -462,7 +508,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = d(10);
         col.addView(searchResults, lp);
-        return col;
+        return sv;
     }
 
     private Sources.Src curSrc() {
@@ -596,7 +642,7 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- AI 创作室 ----------------
-    private LinearLayout pageAi() {
+    private View pageAi() {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -677,7 +723,7 @@ public class MainActivity extends Activity {
         primary(c3, "写回当前章节末尾").setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { writeBackToChapter(); }
         });
-        return col;
+        return sv;
     }
 
     private LinearLayout.LayoutParams weighted(boolean left) {
@@ -695,7 +741,7 @@ public class MainActivity extends Activity {
         android.widget.ImageView iv = new android.widget.ImageView(this);
         iv.setImageResource(img);
         iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        c.addView(iv, new LinearLayout.LayoutParams(-1, d(120)));
+        c.addView(iv, new LinearLayout.LayoutParams(-1, d(196)));
         TextView n = new TextView(this);
         n.setText(name + " · " + vendor);
         n.setTextColor(C_TEXT); n.setTextSize(14);
@@ -718,12 +764,12 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
-        b.setTextSize(14);
+        b.setTextSize(15);
         b.setTextColor(0xFFFFFFFF);
-        b.setBackground(glass(C_ACCENT, 0, d(14)));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, d(46), 1f);
-        if (left) p.rightMargin = d(5); else p.leftMargin = d(5);
-        p.topMargin = d(8);
+        b.setBackground(glass(C_ACCENT, 0, d(16)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, d(52), 1f);
+        if (left) p.rightMargin = d(6); else p.leftMargin = d(6);
+        p.topMargin = d(10);
         b.setLayoutParams(p);
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -733,9 +779,48 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private String aiBase() { return sp.getString("aiBase", ""); }
-    private String aiKey() { return sp.getString("aiKey", ""); }
-    private String aiModel() { return sp.getString("aiModel", ""); }
+    private String aiCfg(String prefix, String field) {
+        return sp.getString(prefix + field, "");
+    }
+
+    /** 一套接口配置卡：Base / Key / 模型 + 保存 + 测试 */
+    private void aiConfigCard(LinearLayout parent, String title, final String prefix,
+                              String baseHint, String modelHint) {
+        LinearLayout c = card(parent, title);
+        final EditText baseEt = input(c, "Base URL（例：" + baseHint + "）");
+        baseEt.setText(aiCfg(prefix, "Base"));
+        final EditText keyEt = input(c, "API Key（只存本机）");
+        keyEt.setText(aiCfg(prefix, "Key"));
+        final EditText modelEt = input(c, "模型名（例：" + modelHint + "）");
+        modelEt.setText(aiCfg(prefix, "Model"));
+        row(c, "保存配置").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sp.edit().putString(prefix + "Base", baseEt.getText().toString().trim())
+                  .putString(prefix + "Key", keyEt.getText().toString().trim())
+                  .putString(prefix + "Model", modelEt.getText().toString().trim()).apply();
+                toast("已保存");
+            }
+        });
+        row(c, "测试连接").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String b = baseEt.getText().toString().trim(),
+                    k = keyEt.getText().toString().trim(),
+                    m = modelEt.getText().toString().trim();
+                if (b.isEmpty() || k.isEmpty() || m.isEmpty()) { toast("三项都要填"); return; }
+                sp.edit().putString(prefix + "Base", b).putString(prefix + "Key", k)
+                  .putString(prefix + "Model", m).apply();
+                final AlertDialog pd = new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("测试中…").setMessage("正在请求模型").setCancelable(false).create();
+                pd.show();
+                aiClient.chat(b, k, m, null, "回复两个字：可用", new AiClient.Cb() {
+                    @Override public void onDelta(String t) {}
+                    @Override public void onDone() { pd.dismiss(); toast("接口可用 ✓"); }
+                    @Override public void onError(String msg) { pd.dismiss(); toast(msg); }
+                });
+            }
+        });
+        return;
+    }
 
     private void aiRun(String prefix) {
         String text = aiInput.getText().toString().trim();
@@ -764,8 +849,11 @@ public class MainActivity extends Activity {
 
     /** 统一调用：带多轮上下文，流式写入对话区 */
     private void aiCall(String prompt, boolean multi) {
-        if (aiBase().isEmpty() || aiKey().isEmpty() || aiModel().isEmpty()) {
-            toast("先去「设置 → AI 接口」填写"); return;
+        final String prefix = aiPersona == 0 ? "gpt" : "ds";
+        String base = aiCfg(prefix, "Base"), key = aiCfg(prefix, "Key"), model = aiCfg(prefix, "Model");
+        if (base.isEmpty() || key.isEmpty() || model.isEmpty()) {
+            toast((aiPersona == 0 ? "先去设置填「ChatGPT 接口」" : "先去设置填「DeepSeek 接口」"));
+            return;
         }
         JSONArray msgs = new JSONArray();
         try {
@@ -792,7 +880,7 @@ public class MainActivity extends Activity {
         final int baseLen = aiTranscript.length();
         aiOut.setText(aiTranscript.toString());
         final String[] latest = new String[]{""};
-        aiClient.chatMulti(aiBase(), aiKey(), aiModel(), msgs, new AiClient.Cb() {
+        aiClient.chatMulti(base, key, model, msgs, new AiClient.Cb() {
             @Override public void onDelta(String t) {
                 latest[0] = t;
                 aiOut.setText(aiTranscript.toString() + t);
@@ -860,7 +948,7 @@ public class MainActivity extends Activity {
         "你是「深蓝」，一位冷静敏锐的 AI 分析助手，擅长推理、结构分析与文本校对。回答直接、有逻辑，先给结论再给依据。";
 
     // ---------------- 书源 ----------------
-    private LinearLayout pageSources() {
+    private View pageSources() {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -926,7 +1014,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = d(10);
         col.addView(sourceList, lp);
-        return col;
+        return sv;
     }
 
     private void loadSources() {
@@ -1010,7 +1098,7 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- 设置 ----------------
-    private LinearLayout pageSettings() {
+    private View pageSettings() {
         ScrollView sv = new ScrollView(this);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -1053,52 +1141,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        LinearLayout cAi = card(col, "AI 接口（开放，自己填）");
-        final EditText aiBaseEt = input(cAi, "Base URL（例：https://api.deepseek.com/v1）");
-        aiBaseEt.setText(sp.getString("aiBase", ""));
-        final EditText aiKeyEt = input(cAi, "API Key（只存本机，不上传）");
-        aiKeyEt.setText(sp.getString("aiKey", ""));
-        final EditText aiModelEt = input(cAi, "模型名（例：deepseek-chat / gpt-4o-mini）");
-        aiModelEt.setText(sp.getString("aiModel", ""));
-        row(cAi, "保存接口配置").setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                sp.edit().putString("aiBase", aiBaseEt.getText().toString().trim())
-                  .putString("aiKey", aiKeyEt.getText().toString().trim())
-                  .putString("aiModel", aiModelEt.getText().toString().trim()).apply();
-                toast("已保存");
-            }
-        });
-        row(cAi, "测试连接").setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                String b = aiBaseEt.getText().toString().trim(), k = aiKeyEt.getText().toString().trim(),
-                    m = aiModelEt.getText().toString().trim();
-                if (b.isEmpty() || k.isEmpty() || m.isEmpty()) { toast("三项都要填"); return; }
-                sp.edit().putString("aiBase", b).putString("aiKey", k).putString("aiModel", m).apply();
-                final AlertDialog pd = new AlertDialog.Builder(MainActivity.this)
-                    .setTitle("测试中…").setMessage("正在请求模型").setCancelable(false).create();
-                pd.show();
-                aiClient.chat(b, k, m, null, "回复两个字：可用", new AiClient.Cb() {
-                    @Override public void onDelta(String t) {}
-                    @Override public void onDone() { pd.dismiss(); toast("接口可用 ✓"); }
-                    @Override public void onError(String msg) { pd.dismiss(); toast(msg); }
-                });
-            }
-        });
-        row(cAi, "编辑角色人格（星语）").setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                editPersona("personaXingyu", DEFAULT_XINGYU);
-            }
-        });
-        row(cAi, "编辑角色人格（深蓝）").setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                editPersona("personaShenlan", DEFAULT_SHENLAN);
-            }
-        });
-        TextView aiNote = new TextView(this);
-        aiNote.setText("兼容任意 OpenAI 格式接口（DeepSeek / OpenAI / 中转站均可）。Key 只保存在本机，App 不内置任何密钥。");
-        aiNote.setTextColor(C_SUB); aiNote.setTextSize(11);
-        aiNote.setPadding(0, d(6), 0, 0);
-        cAi.addView(aiNote);
+        aiConfigCard(col, "ChatGPT 接口（星语）", "gpt", "https://api.openai.com/v1", "gpt-4o-mini");
+        aiConfigCard(col, "DeepSeek 接口（深蓝）", "ds", "https://api.deepseek.com/v1", "deepseek-chat");
 
         LinearLayout c2 = card(col, "数据");
         row(c2, "清空书架与缓存").setOnClickListener(new View.OnClickListener() {
@@ -1125,7 +1169,7 @@ public class MainActivity extends Activity {
             + "感谢：DeepSeek / ChatGPT / 血黎");
         t.setTextColor(C_SUB); t.setTextSize(12); t.setLineSpacing(d(3), 1.15f);
         c3.addView(t);
-        return col;
+        return sv;
     }
 
     // ---------------- 详情 / 目录 ----------------
