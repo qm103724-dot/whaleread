@@ -34,8 +34,8 @@ import java.util.regex.Pattern;
 
 /** 鲸读 WhaleRead · 开源小说阅读器（无内置书源，书源由用户导入） */
 public class MainActivity extends Activity {
-    private static final int C_TEXT = 0xFFFFFFFF, C_SUB = 0xA8D8F5FF, C_ACCENT = 0xFF5FD6FF,
-        C_CARD = 0x26FFFFFF, C_LINE = 0x33D8F5FF;
+    private static final int C_TEXT = 0xFF142B50, C_SUB = 0xFF5A6B85, C_ACCENT = 0xFF3978F6,
+        C_CARD = 0xCCFFFFFF, C_LINE = 0x333978F6;
 
     private float dp;
     private SharedPreferences sp;
@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
         bgMode = sp.getInt("bgMode", 0);
 
         root = new FrameLayout(this);
+        root.addView(new GlacierBackground(this), new FrameLayout.LayoutParams(-1, -1));
         LinearLayout pageHost = new LinearLayout(this);
         pageHost.setOrientation(LinearLayout.VERTICAL);
         shelfPage = pageShelf();
@@ -105,7 +106,7 @@ public class MainActivity extends Activity {
     private void buildNav(LinearLayout host) {
         navBar = new LinearLayout(this);
         navBar.setOrientation(LinearLayout.HORIZONTAL);
-        navBar.setBackgroundColor(0xF008111E);
+        navBar.setBackgroundColor(0xE6FFFFFF);
         navBar.setPadding(d(6), d(8), d(6), d(12));
         String[] names = {"书架", "搜索", "书源", "设置"};
         int[] icons = {0x1F4DA, 0x1F50D, 0x1F4D6, 0x2699};
@@ -118,6 +119,7 @@ public class MainActivity extends Activity {
             TextView ic = new TextView(this);
             ic.setText(new String(Character.toChars(icons[i])));
             ic.setTextSize(18);
+            ic.setTextColor(C_ACCENT);
             ic.setGravity(Gravity.CENTER);
             TextView tv = new TextView(this);
             tv.setText(names[i]);
@@ -162,7 +164,7 @@ public class MainActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(d(16), d(14), d(16), d(14));
-        c.setBackground(glass(0x1AFFFFFF, C_LINE, d(18)));
+        c.setBackground(glass(0xE6FFFFFF, C_LINE, d(18)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = d(10);
         parent.addView(c, p);
@@ -181,7 +183,7 @@ public class MainActivity extends Activity {
         b.setTextColor(C_TEXT);
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setPadding(d(14), 0, d(14), 0);
-        b.setBackground(glass(0x12FFFFFF, 0, d(12)));
+        b.setBackground(glass(0xE0F2F7FF, 0, d(12)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, d(42));
         p.topMargin = d(6);
         parent.addView(b, p);
@@ -191,7 +193,7 @@ public class MainActivity extends Activity {
     private Button primary(LinearLayout parent, String text) {
         Button b = new Button(this);
         b.setText(text); b.setAllCaps(false); b.setTextSize(14);
-        b.setTextColor(0xFF062036);
+        b.setTextColor(0xFFFFFFFF);
         b.setBackground(glass(C_ACCENT, 0, d(16)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, d(46));
         p.topMargin = d(8);
@@ -202,8 +204,8 @@ public class MainActivity extends Activity {
     private EditText input(LinearLayout parent, String hint) {
         EditText e = new EditText(this);
         e.setHint(hint); e.setSingleLine(true);
-        e.setTextColor(C_TEXT); e.setHintTextColor(0x88D8F5FF); e.setTextSize(14);
-        e.setBackground(glass(0x12FFFFFF, C_LINE, d(12)));
+        e.setTextColor(C_TEXT); e.setHintTextColor(0x805A6B85); e.setTextSize(14);
+        e.setBackground(glass(0xE6FFFFFF, C_LINE, d(12)));
         e.setPadding(d(12), d(10), d(12), d(10));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = d(6);
@@ -252,7 +254,7 @@ public class MainActivity extends Activity {
             LinearLayout r = new LinearLayout(this);
             r.setOrientation(LinearLayout.VERTICAL);
             r.setPadding(d(16), d(14), d(16), d(14));
-            r.setBackground(glass(C_CARD, C_LINE, d(16)));
+            r.setBackground(glass(0xE6FFFFFF, C_LINE, d(16)));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = d(8);
             shelfList.addView(r, lp);
@@ -385,8 +387,8 @@ public class MainActivity extends Activity {
                 chip.setText(srcList.get(i).name);
                 chip.setTextSize(12);
                 chip.setPadding(d(12), d(8), d(12), d(8));
-                chip.setBackground(glass(idx == srcIdx ? C_ACCENT : 0x12FFFFFF, C_LINE, d(14)));
-                chip.setTextColor(idx == srcIdx ? 0xFF062036 : C_TEXT);
+                chip.setBackground(glass(idx == srcIdx ? C_ACCENT : 0xE6FFFFFF, C_LINE, d(14)));
+                chip.setTextColor(idx == srcIdx ? 0xFFFFFFFF : C_TEXT);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
                 lp.rightMargin = d(8);
                 srcRow.addView(chip, lp);
@@ -397,8 +399,8 @@ public class MainActivity extends Activity {
                         for (int k = 0; k < parent.getChildCount(); k++) {
                             TextView t = (TextView) parent.getChildAt(k);
                             boolean on = k == idx;
-                            t.setBackground(glass(on ? C_ACCENT : 0x12FFFFFF, C_LINE, d(14)));
-                            t.setTextColor(on ? 0xFF062036 : C_TEXT);
+                            t.setBackground(glass(on ? C_ACCENT : 0xE6FFFFFF, C_LINE, d(14)));
+                            t.setTextColor(on ? 0xFFFFFFFF : C_TEXT);
                         }
                     }
                 });
@@ -558,6 +560,19 @@ public class MainActivity extends Activity {
         col.addView(title("书源"));
         col.addView(sub("本软件不内置任何书源，全部由你导入"));
 
+        LinearLayout cb = card(col, "内置");
+        TextView bn = new TextView(this);
+        bn.setText("内置一个空白模板书源：点一下添加，然后长按它「编辑」，把网址和选择器改成你要的站点。");
+        bn.setTextColor(C_SUB); bn.setTextSize(12); bn.setLineSpacing(d(3), 1.1f);
+        cb.addView(bn);
+        primary(cb, "一键添加内置模板源").setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sources.add(Sources.TEMPLATE.replace("示例书源", "我的书源（模板）"));
+                loadSources();
+                toast("已添加模板源，长按它可编辑");
+            }
+        });
+
         LinearLayout c = card(col, "导入");
         Button imp = primary(c, "从剪贴板导入书源 JSON");
         imp.setOnClickListener(new View.OnClickListener() {
@@ -635,16 +650,54 @@ public class MainActivity extends Activity {
             r.addView(u);
             r.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
-                    new AlertDialog.Builder(MainActivity.this).setTitle("删除书源？")
-                        .setPositiveButton("删除", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                sources.remove(idx); loadSources(); loadSources(); toast("已删除");
+                    new AlertDialog.Builder(MainActivity.this).setTitle(s.name)
+                        .setItems(new String[]{"编辑书源（JSON）", "删除书源"}, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dlg, int w) {
+                                if (w == 0) editSource(idx);
+                                else {
+                                    sources.remove(idx); loadSources(); toast("已删除");
+                                }
                             }
-                        }).setNegativeButton("取消", null).show();
+                        }).show();
                     return true;
                 }
             });
         }
+    }
+
+    /** 编辑书源 JSON */
+    private void editSource(final int index) {
+        List<Sources.Src> list = sources.all();
+        if (index < 0 || index >= list.size()) return;
+        String raw = list.get(index).raw;
+        final EditText et = new EditText(this);
+        et.setText(raw);
+        et.setTextSize(12);
+        et.setMinLines(10);
+        et.setGravity(Gravity.TOP | Gravity.START);
+        et.setTextColor(C_TEXT);
+        et.setBackground(glass(0xE6FFFFFF, C_LINE, d(12)));
+        et.setPadding(d(10), d(10), d(10), d(10));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(d(14), d(10), d(14), d(4));
+        TextView tip = new TextView(this);
+        tip.setText("改 name / base / searchUrl / 各种 Selector，保存后生效");
+        tip.setTextColor(C_SUB); tip.setTextSize(11);
+        box.addView(tip);
+        box.addView(et, new LinearLayout.LayoutParams(-1, d(360)));
+        new AlertDialog.Builder(this).setTitle("编辑书源")
+            .setView(box)
+            .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    try {
+                        new JSONObject(et.getText().toString().trim());
+                        sources.replace(index, et.getText().toString().trim());
+                        loadSources(); toast("已保存");
+                    } catch (Throwable t) { toast("JSON 格式不对：" + t.getMessage()); }
+                }
+            })
+            .setNegativeButton("取消", null).show();
     }
 
     // ---------------- 设置 ----------------
@@ -869,12 +922,12 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(d(20), d(14), d(20), d(20));
         readTitle = new TextView(this);
-        readTitle.setTextColor(C_TEXT); readTitle.setTextSize(19);
+        readTitle.setTextColor(0xFF1B2A42); readTitle.setTextSize(19);
         readTitle.setTypeface(readTitle.getTypeface(), Typeface.BOLD);
         readTitle.setPadding(0, 0, 0, d(10));
         col.addView(readTitle);
         readBody = new TextView(this);
-        readBody.setTextColor(C_TEXT); readBody.setTextSize(fontSize);
+        readBody.setTextColor(0xFF1B2A42); readBody.setTextSize(fontSize);
         readBody.setLineSpacing(d(lineSpace), 1.1f);
         col.addView(readBody);
         readScroll.addView(col);
@@ -886,7 +939,7 @@ public class MainActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(d(12), d(10), d(12), d(10));
-        top.setBackgroundColor(0xCC08111E);
+        top.setBackgroundColor(0xF2FFFFFF);
         Button back = new Button(this);
         back.setText("‹ 书架"); back.setAllCaps(false); back.setTextSize(13);
         back.setTextColor(C_TEXT); back.setBackground(glass(0, 0, d(12)));
@@ -907,23 +960,23 @@ public class MainActivity extends Activity {
         bottom.setOrientation(LinearLayout.HORIZONTAL);
         bottom.setGravity(Gravity.CENTER);
         bottom.setPadding(d(8), d(8), d(8), d(8));
-        bottom.setBackgroundColor(0xCC08111E);
+        bottom.setBackgroundColor(0xF2FFFFFF);
         Button prev = new Button(this);
         prev.setText("上一章"); prev.setAllCaps(false); prev.setTextSize(13);
-        prev.setTextColor(C_TEXT); prev.setBackground(glass(0x12FFFFFF, C_LINE, d(12)));
+        prev.setTextColor(C_TEXT); prev.setBackground(glass(0xE6F2F7FF, C_LINE, d(12)));
         prev.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goChapter(-1); }
         });
         bottom.addView(prev, new LinearLayout.LayoutParams(0, d(44), 1f));
         Button toc = new Button(this);
         toc.setText("目录"); toc.setAllCaps(false); toc.setTextSize(13);
-        toc.setTextColor(0xFF062036); toc.setBackground(glass(C_ACCENT, 0, d(12)));
+        toc.setTextColor(0xFFFFFFFF); toc.setBackground(glass(C_ACCENT, 0, d(12)));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, d(44), 1f);
         tlp.leftMargin = d(8); tlp.rightMargin = d(8);
         bottom.addView(toc, tlp);
         Button next = new Button(this);
         next.setText("下一章"); next.setAllCaps(false); next.setTextSize(13);
-        next.setTextColor(C_TEXT); next.setBackground(glass(0x12FFFFFF, C_LINE, d(12)));
+        next.setTextColor(C_TEXT); next.setBackground(glass(0xE6F2F7FF, C_LINE, d(12)));
         next.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goChapter(1); }
         });
@@ -938,8 +991,8 @@ public class MainActivity extends Activity {
     }
 
     private void applyReadBg() {
-        int bg = bgMode == 0 ? 0xFF08111E : (bgMode == 1 ? 0xFFF3E9D2 : 0xFFB9D8B9);
-        int fg = bgMode == 0 ? 0xFFFFFFFF : 0xFF2A241C;
+        int bg = bgMode == 0 ? 0xFFFBFDFF : (bgMode == 1 ? 0xFFF7F0E0 : 0xFFDDEBDD);
+        int fg = 0xFF1B2A42;
         if (reader != null) reader.setBackgroundColor(bg);
         if (readBody != null) readBody.setTextColor(fg);
         if (readTitle != null) readTitle.setTextColor(fg);
